@@ -1,0 +1,1 @@
+{ "name": "taskflow", "version": "1.0.0", "description": "Collaborative project management tool (Trello/Asana style)", "main": "server.js", "scripts": { "start": "node server.js" }, "engines": { "node": ">=16" } }

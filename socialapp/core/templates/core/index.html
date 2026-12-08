@@ -1,0 +1,26 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chirp - mini social app</title>
+  <link rel="stylesheet" href="{% static 'core/css/style.css' %}">
+</head>
+<body>
+  <header class="topbar">
+    <a href="#/" class="brand">Chirp</a>
+    <form id="search-form" class="search" autocomplete="off">
+      <input id="search-input" type="search" placeholder="Find people" maxlength="30" aria-label="Search users">
+      <ul id="search-results" class="search-results hidden"></ul>
+    </form>
+    <nav id="nav"></nav>
+  </header>
+
+  <main id="app" class="container" aria-live="polite"></main>
+  <div id="toasts" class="toasts" role="status"></div>
+
+  <noscript><p class="container">This app needs JavaScript enabled.</p></noscript>
+  <script src="{% static 'core/js/app.js' %}"></script>
+</body>
+</html>

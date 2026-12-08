@@ -1,0 +1,24 @@
+{% extends "store/base.html" %}
+{% block title %}{{ product.name }}{% endblock %}
+{% block content %}
+<p><a href="{% url 'store:product_list' %}">← Back to products</a></p>
+<section class="detail">
+  <div class="thumb big">{{ product.icon|default:"📦" }}</div>
+  <div>
+    <h1>{{ product.name }}</h1>
+    <p class="price big-price">{{ currency }}{{ product.price }}</p>
+    <p>{{ product.description|default:"No description available."|linebreaksbr }}</p>
+    {% if product.in_stock %}
+      <p class="stock">{{ product.stock }} in stock</p>
+      <form method="post" action="{% url 'store:cart_add' product.pk %}" class="inline-form">
+        {% csrf_token %}
+        <label for="qty">Qty</label>
+        <input id="qty" type="number" name="quantity" value="1" min="1" max="{{ product.stock }}" required>
+        <button class="btn" type="submit">Add to cart</button>
+      </form>
+    {% else %}
+      <p class="out">Out of stock</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

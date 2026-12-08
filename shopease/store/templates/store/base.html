@@ -1,0 +1,36 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}ShopEase{% endblock %} | ShopEase</title>
+  <link rel="stylesheet" href="{% static 'store/css/style.css' %}">
+</head>
+<body>
+<header class="site-header">
+  <div class="container nav">
+    <a class="logo" href="{% url 'store:product_list' %}">🛒 ShopEase</a>
+    <form class="search" method="get" action="{% url 'store:product_list' %}">
+      <input type="search" name="q" placeholder="Search products..." value="{{ query|default:'' }}" maxlength="100">
+      <button type="submit">Search</button>
+    </form>
+    <a class="cart-link" href="{% url 'store:cart' %}">Cart <span class="badge">{{ cart_count }}</span></a>
+  </div>
+</header>
+
+<main class="container">
+  {% if messages %}
+  <div class="messages">
+    {% for message in messages %}
+      <div class="msg msg-{{ message.tags }}" role="alert">{{ message }}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% block content %}{% endblock %}
+</main>
+
+<footer class="site-footer">© ShopEase demo store</footer>
+<script src="{% static 'store/js/app.js' %}"></script>
+</body>
+</html>

@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TaskFlow</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>body{font-family:Inter,system-ui,sans-serif}.card{transition:box-shadow .15s,transform .15s}.card:hover{box-shadow:0 6px 16px rgba(79,70,229,.15);transform:translateY(-1px)}.over{background:#eef2ff;outline:2px dashed #818cf8}</style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen">
+<div id="app"></div>
+<div id="toast" class="fixed bottom-4 right-4 z-50 space-y-2"></div>
+<script>
+const COLS = [['todo','To Do','bg-slate-400'],['doing','In Progress','bg-blue-500'],['review','Review','bg-amber-500'],['done','Done','bg-emerald-500']];
+const PRIO = {low:'bg-emerald-100 text-emerald-700',medium:'bg-amber-100 text-amber-700',high:'bg-rose-100 text-rose-700'};
+const S = {token:localStorage.getItem('tf_token'),user:null,mode:'login',projects:[],project:null,members:[],tasks:[],notifs:[],showN:false,modal:null,comments:[],dragId:null};
+let ws = null;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ini = n => esc((n || '?').split(' ').map(w => w[0]).join('').slice(0,2).toUpperCase());
+const ago = d => { const s = (Date.now() - new Date(d)) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s/60)+'m ago' : s < 86400 ? Math.floor(s/3600)+'h ago' : new Date(d).toLocaleDateString(); };
+const member = id => S.members.find(m => m.id === id);
+
+function toast(msg, err) {
+  const el = document.createElement('div');
+  el.className = `px-4 py-2 rounded-lg shadow-lg text-white text-sm ${err ? 'bg-rose-600' : 'bg-indigo-600'}`;
+  el.textContent = msg; $t.appendChild(el); setTimeout(() => el.remove(), 3500);
+}
+const $t = document.getElementById('toast');
+
+async function api(path, method = 'GET', body) {
+  const r = await fetch('/api' + path, { method, headers: {'Content-Type':'application/json', Authorization:'Bearer ' + S.token}, body: body ? JSON.stringify(body) : undefined });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { if (r.status === 401 && S.token) logout(); throw new Error(d.error || 'Request failed'); }
+  return d;
+}
+const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
+
+// ---------- session ----------
+function logout() { localStorage.removeItem('tf_token'); Object.assign(S, {token:null,user:null,project:null,modal:null,notifs:[]}); if (ws) { ws.onclose = null; ws.close(); ws = null; } render(); }
+async function start() {
+  if (!S.token) return render();
+  try { S.user = (await api('/me')).user; await Promise.all([loadProjects(), loadNotifs()]); connect(); } catch (e) { logout(); return; }
+  render();
+}
+function connect() {
+  if (ws) { ws.onclose = null; ws.close(); }
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?token=' + S.token);
+  ws.onmessage = guard(async ev => {
+    const m = JSON.parse(ev.data);
+    if (m.type === 'notification') { S.notifs.unshift(m.notification); toast(m.notification.text); return render(); }
+    if (m.type === 'project:deleted' && S.project?.id === m.projectId) { S.project = null; toast('This project was deleted'); }
+    if (!S.project || m.projectId !== S.project.id) { await loadProjects(); return render(); }
+    await loadProject(S.project.id, true);
+  });
+  ws.onclose = () => { if (S.token) setTimeout(connect, 2000); };
+}
+
+// ---------- data ----------
+async function loadProjects() { S.projects = (await api('/projects')).projects; }
+async function loadNotifs() { S.notifs = (await api('/notifications')).notifications; }
+async function loadProject(id, quiet) {
+  const d = await api('/projects/' + id);
+  Object.assign(S, { project: d.project, members: d.members, tasks: d.tasks });
+  if (S.modal) { const t = S.tasks.find(t => t.id === S.modal); if (!t) S.modal = null; else S.comments = (await api(`/tasks/${S.modal}/comments`)).comments; }
+  render();
+}
+
+// ---------- views ----------
+function authView() {
+  const reg = S.mode === 'register';
+  return `<div class="min-h-screen flex items-center justify-center bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-500 p-4">
+  <form data-f="auth" class="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-sm space-y-4">
+    <div class="text-center"><div class="text-3xl font-extrabold text-indigo-600">✓ TaskFlow</div><p class="text-slate-500 text-sm mt-1">Collaborate on projects in real time</p></div>
+    ${reg ? '<input name="name" required placeholder="Full name" class="w-full border rounded-lg px-3 py-2 focus:ring-2 ring-indigo-400 outline-none">' : ''}
+    <input name="email" type="email" required placeholder="Email" class="w-full border rounded-lg px-3 py-2 focus:ring-2 ring-indigo-400 outline-none">
+    <input name="password" type="password" required minlength="6" placeholder="Password (min 6)" class="w-full border rounded-lg px-3 py-2 focus:ring-2 ring-indigo-400 outline-none">
+    <button class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg py-2">${reg ? 'Create account' : 'Sign in'}</button>
+    <p class="text-center text-sm text-slate-500">${reg ? 'Have an account?' : 'New here?'} <a href="#" data-a="mode" class="text-indigo-600 font-medium">${reg ? 'Sign in' : 'Register'}</a></p>
+  </form></div>`;
+}
+function header() {
+  const unread = S.notifs.filter(n => !n.read).length;
+  return `<header class="bg-white border-b sticky top-0 z-20"><div class="max-w-7xl mx-auto px-4 h-14 flex items-center justify-between">
+    <a href="#" data-a="home" class="text-xl font-extrabold text-indigo-600">✓ TaskFlow</a>
+    <div class="flex items-center gap-3 relative">
+      <button data-a="bell" class="relative p-2 rounded-full hover:bg-slate-100">🔔${unread ? `<span class="absolute -top-0.5 -right-0.5 bg-rose-500 text-white text-[10px] rounded-full px-1.5">${unread}</span>` : ''}</button>
+      <span class="hidden sm:block text-sm font-medium">${esc(S.user.name)}</span>
+      <button data-a="logout" class="text-sm text-slate-500 hover:text-rose-600">Logout</button>
+      ${S.showN ? `<div class="absolute right-0 top-12 w-80 bg-white rounded-xl shadow-xl border max-h-96 overflow-auto">
+        <div class="px-4 py-2 border-b flex justify-between text-sm font-semibold">Notifications<button data-a="readall" class="text-indigo-600 text-xs">Mark all read</button></div>
+        ${S.notifs.length ? S.notifs.map(n => `<div data-a="gonotif" data-p="${n.projectId}" data-t="${n.taskId || ''}" class="px-4 py-2 text-sm border-b cursor-pointer hover:bg-slate-50 ${n.read ? 'text-slate-500' : 'bg-indigo-50 font-medium'}">${esc(n.text)}<div class="text-xs text-slate-400">${ago(n.at)}</div></div>`).join('') : '<div class="p-4 text-sm text-slate-400">Nothing yet</div>'}
+      </div>` : ''}
+    </div></div></header>`;
+}
+function projectsView() {
+  return `<main class="max-w-7xl mx-auto p-4 sm:p-6">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-6"><h1 class="text-2xl font-bold">Your Projects</h1>
+    <form data-f="newproject" class="flex gap-2"><input name="name" required placeholder="New project name" class="border rounded-lg px-3 py-2 text-sm focus:ring-2 ring-indigo-400 outline-none"><button class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-4 rounded-lg">+ Create</button></form></div>
+    ${S.projects.length ? `<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">${S.projects.map(p => `
+      <div data-a="open" data-id="${p.id}" class="card cursor-pointer bg-white rounded-xl p-5 border-t-4 border-indigo-500 shadow-sm">
+        <h3 class="font-bold text-lg">${esc(p.name)}</h3>
+        <p class="text-sm text-slate-500 mt-1">${p.taskCount} tasks · ${p.members.length} member${p.members.length > 1 ? 's' : ''}</p></div>`).join('')}</div>`
+    : '<div class="text-center text-slate-400 py-20">No projects yet. Create your first one above 🚀</div>'}</main>`;
+}
+function card(t) {
+  const a = member(t.assignee);
+  return `<div draggable="true" data-drag="${t.id}" data-a="task" data-id="${t.id}" class="card cursor-grab bg-white rounded-lg p-3 shadow-sm border">
+    <div class="font-medium text-sm">${esc(t.title)}</div>
+    <div class="flex items-center justify-between mt-3"><span class="text-xs px-2 py-0.5 rounded-full ${PRIO[t.priority]}">${t.priority}</span>
+    ${a ? `<span title="${esc(a.name)}" class="w-7 h-7 rounded-full bg-indigo-600 text-white text-xs flex items-center justify-center font-semibold">${ini(a.name)}</span>` : '<span class="text-xs text-slate-400">Unassigned</span>'}</div></div>`;
+}
+function boardView() {
+  const p = S.project;
+  return `<main class="max-w-7xl mx-auto p-4 sm:p-6">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+      <div><button data-a="home" class="text-sm text-indigo-600">← Projects</button><h1 class="text-2xl font-bold">${esc(p.name)}</h1></div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <div class="flex -space-x-2">${S.members.map(m => `<span title="${esc(m.name)}" class="w-8 h-8 rounded-full bg-violet-500 text-white text-xs flex items-center justify-center font-semibold border-2 border-white">${ini(m.name)}</span>`).join('')}</div>
+        <form data-f="invite" class="flex gap-1"><input name="email" type="email" required placeholder="Invite by email" class="border rounded-lg px-2 py-1.5 text-sm w-44 outline-none focus:ring-2 ring-indigo-400"><button class="bg-slate-800 text-white text-sm px-3 rounded-lg">Invite</button></form>
+        ${p.owner === S.user.id ? '<button data-a="delproject" class="text-sm text-rose-600 px-2">Delete</button>' : ''}</div></div>
+    <div class="grid md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">${COLS.map(([k, label, dot]) => {
+      const list = S.tasks.filter(t => t.status === k);
+      return `<section data-col="${k}" class="bg-slate-200/60 rounded-xl p-3 min-h-[8rem]">
+        <h2 class="font-semibold text-sm mb-3 flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full ${dot}"></span>${label}<span class="text-slate-400 font-normal">${list.length}</span></h2>
+        <div class="space-y-2">${list.map(card).join('')}</div>
+        <form data-f="newtask" data-s="${k}" class="mt-3"><input name="title" required placeholder="+ Add task" class="w-full bg-white/70 focus:bg-white border border-transparent focus:border-indigo-300 rounded-lg px-3 py-1.5 text-sm outline-none"></form></section>`;
+    }).join('')}</div></main>`;
+}
+function modalView() {
+  const t = S.tasks.find(t => t.id === S.modal); if (!t) return '';
+  const sel = (name, opts, cur) => `<select name="${name}" class="w-full border rounded-lg px-2 py-1.5 text-sm">${opts.map(([v, l]) => `<option value="${v}" ${v === (cur ?? '') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  return `<div data-a="closemodal" class="fixed inset-0 bg-slate-900/50 z-30 flex items-start justify-center p-4 overflow-auto">
+  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl my-8 p-6" data-stop>
+    <form data-f="savetask" class="space-y-3">
+      <input name="title" value="${esc(t.title)}" required class="w-full text-xl font-bold border-b outline-none focus:border-indigo-400 pb-1">
+      <textarea name="description" rows="3" placeholder="Description…" class="w-full border rounded-lg p-2 text-sm">${esc(t.description)}</textarea>
+      <div class="grid grid-cols-3 gap-3 text-xs font-medium text-slate-500">
+        <label>Status${sel('status', COLS.map(c => [c[0], c[1]]), t.status)}</label>
+        <label>Priority${sel('priority', ['low','medium','high'].map(x => [x, x]), t.priority)}</label>
+        <label>Assignee${sel('assignee', [['', 'Unassigned'], ...S.members.map(m => [m.id, m.name])], t.assignee)}</label></div>
+      <div class="flex justify-between"><button type="button" data-a="deltask" class="text-rose-600 text-sm">Delete task</button>
+        <div class="space-x-2"><button type="button" data-a="closemodal" class="text-sm px-3 py-1.5 rounded-lg hover:bg-slate-100">Close</button><button class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-4 py-1.5 rounded-lg">Save</button></div></div>
+    </form>
+    <h3 class="font-semibold mt-6 mb-2">Comments (${S.comments.length})</h3>
+    <div class="space-y-3 max-h-60 overflow-auto mb-3">${S.comments.map(c => `<div class="flex gap-2"><span class="w-7 h-7 shrink-0 rounded-full bg-violet-500 text-white text-xs flex items-center justify-center">${ini(c.author?.name)}</span>
+      <div class="bg-slate-100 rounded-lg px-3 py-2 text-sm"><b>${esc(c.author?.name)}</b> <span class="text-xs text-slate-400">${ago(c.at)}</span><div class="whitespace-pre-wrap">${esc(c.text)}</div></div></div>`).join('') || '<p class="text-sm text-slate-400">No comments yet.</p>'}</div>
+    <form data-f="comment" class="flex gap-2"><input name="text" id="cmt" required autocomplete="off" placeholder="Write a comment…" class="flex-1 border rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 ring-indigo-400"><button class="bg-indigo-600 text-white text-sm px-4 rounded-lg">Send</button></form>
+  </div></div>`;
+}
+function render() {
+  const keep = document.getElementById('cmt')?.value;
+  const app = document.getElementById('app');
+  app.innerHTML = !S.user ? authView() : header() + (S.project ? boardView() : projectsView()) + (S.modal ? modalView() : '');
+  const c = document.getElementById('cmt'); if (c && keep) { c.value = keep; c.focus(); }
+}
+
+// ---------- events ----------
+async function openTask(id) { S.modal = id; S.comments = (await api(`/tasks/${id}/comments`)).comments; render(); }
+document.addEventListener('click', guard(async e => {
+  const el = e.target.closest('[data-a]');
+  if (S.showN && !e.target.closest('header')) { S.showN = false; render(); }
+  if (!el) return;
+  if (el.dataset.a === 'closemodal' && e.target !== el && el.tagName !== 'BUTTON') return; // clicks inside modal body
+  const a = el.dataset.a; if (el.tagName === 'A') e.preventDefault();
+  if (a === 'mode') { S.mode = S.mode === 'login' ? 'register' : 'login'; render(); }
+  else if (a === 'logout') logout();
+  else if (a === 'home') { S.project = null; S.modal = null; await loadProjects(); render(); }
+  else if (a === 'open') { await loadProject(el.dataset.id); }
+  else if (a === 'task') await openTask(el.dataset.id);
+  else if (a === 'closemodal') { S.modal = null; render(); }
+  else if (a === 'bell') { S.showN = !S.showN; render(); e.stopPropagation(); }
+  else if (a === 'readall') { await api('/notifications/read', 'POST'); S.notifs.forEach(n => n.read = true); render(); }
+  else if (a === 'gonotif') { S.showN = false; await loadProject(el.dataset.p); if (el.dataset.t) await openTask(el.dataset.t); }
+  else if (a === 'deltask') { if (confirm('Delete this task?')) { await api('/tasks/' + S.modal, 'DELETE'); S.modal = null; await loadProject(S.project.id); } }
+  else if (a === 'delproject') { if (confirm('Delete this project and all its tasks?')) { await api('/projects/' + S.project.id, 'DELETE'); S.project = null; await loadProjects(); render(); } }
+}));
+document.addEventListener('submit', guard(async e => {
+  const f = e.target.closest('[data-f]'); if (!f) return; e.preventDefault();
+  const d = Object.fromEntries(new FormData(f)), k = f.dataset.f;
+  if (k === 'auth') {
+    const r = await api(S.mode === 'register' ? '/register' : '/login', 'POST', d);
+    S.token = r.token; S.user = r.user; localStorage.setItem('tf_token', r.token); await Promise.all([loadProjects(), loadNotifs()]); connect(); render();
+  } else if (k === 'newproject') { const r = await api('/projects', 'POST', d); await loadProject(r.project.id); }
+  else if (k === 'invite') { await api(`/projects/${S.project.id}/members`, 'POST', d); toast('Member added'); await loadProject(S.project.id); }
+  else if (k === 'newtask') { await api(`/projects/${S.project.id}/tasks`, 'POST', { title: d.title, status: f.dataset.s }); await loadProject(S.project.id); }
+  else if (k === 'savetask') { await api('/tasks/' + S.modal, 'PATCH', d); toast('Task saved'); await loadProject(S.project.id); }
+  else if (k === 'comment') { await api(`/tasks/${S.modal}/comments`, 'POST', d); f.reset(); await loadProject(S.project.id); }
+}));
+// drag & drop between columns
+document.addEventListener('dragstart', e => { const c = e.target.closest?.('[data-drag]'); if (c) { S.dragId = c.dataset.drag; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', S.dragId); } });
+document.addEventListener('dragover', e => { const c = e.target.closest?.('[data-col]'); if (c) { e.preventDefault(); c.classList.add('over'); } });
+document.addEventListener('dragleave', e => e.target.closest?.('[data-col]')?.classList.remove('over'));
+document.addEventListener('drop', guard(async e => {
+  const c = e.target.closest?.('[data-col]'); if (!c || !S.dragId) return; e.preventDefault(); c.classList.remove('over');
+  const t = S.tasks.find(t => t.id === S.dragId); S.dragId = null;
+  if (t && t.status !== c.dataset.col) { t.status = c.dataset.col; render(); await api('/tasks/' + t.id, 'PATCH', { status: c.dataset.col }); }
+}));
+start();
+</script>
+</body>
+</html>

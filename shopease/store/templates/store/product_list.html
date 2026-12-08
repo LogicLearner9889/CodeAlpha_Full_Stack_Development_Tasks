@@ -1,0 +1,38 @@
+{% extends "store/base.html" %}
+{% block title %}Products{% endblock %}
+{% block content %}
+<h1>{% if query %}Results for "{{ query }}"{% else %}All Products{% endif %}</h1>
+
+{% if page.object_list %}
+<div class="grid">
+  {% for p in page %}
+  <article class="card">
+    <a href="{{ p.get_absolute_url }}" class="thumb">{{ p.icon|default:"📦" }}</a>
+    <h3><a href="{{ p.get_absolute_url }}">{{ p.name }}</a></h3>
+    <p class="price">{{ currency }}{{ p.price }}</p>
+    {% if p.in_stock %}
+      <form method="post" action="{% url 'store:cart_add' p.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="quantity" value="1">
+        <button class="btn" type="submit">Add to cart</button>
+      </form>
+    {% else %}
+      <span class="out">Out of stock</span>
+    {% endif %}
+  </article>
+  {% endfor %}
+</div>
+
+{% if page.has_other_pages %}
+<nav class="pager">
+  {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}">← Prev</a>{% endif %}
+  <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a href="?page={{ page.next_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}">Next →</a>{% endif %}
+</nav>
+{% endif %}
+{% else %}
+<div class="center-box">
+  <p>No products found.{% if not query %} Run <code>python manage.py seed_products</code> to add samples.{% endif %}</p>
+</div>
+{% endif %}
+{% endblock %}

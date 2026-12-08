@@ -1,0 +1,16 @@
+{
+  "users": [
+    {
+      "id": "0711e70ef134632c",
+      "name": "Kartik Patra",
+      "email": "kartikpatra8191@gmail.com",
+      "password": "ee5c6a30da6530e03b198cbaa06685fb:2c604bab45ef4b398248ccce552d98eda2f913f3ea8afb4fa30f1829fcbf1a7edbb8d9bf1945b8b7738cccee617a517d2df40c9f598ed423a73cfd64ba876be5",
+      "createdAt": "2026-12-06T18:24:56.146Z"
+    }
+  ],
+  "projects": [],
+  "tasks": [],
+  "comments": [],
+  "notifications": [],
+  "secret": "41337c507935c0194ebce79af149846334e627d58115973f557ab5fdbc3b69be"
+}

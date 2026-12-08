@@ -1,0 +1,39 @@
+{% extends "store/base.html" %}
+{% block title %}Your Cart{% endblock %}
+{% block content %}
+<h1>Your Cart</h1>
+{% if lines %}
+<table class="table">
+  <thead><tr><th>Product</th><th>Price</th><th>Quantity</th><th>Subtotal</th><th></th></tr></thead>
+  <tbody>
+  {% for line in lines %}
+    <tr>
+      <td><a href="{{ line.product.get_absolute_url }}">{{ line.product.icon }} {{ line.product.name }}</a></td>
+      <td>{{ currency }}{{ line.product.price }}</td>
+      <td>
+        <form method="post" action="{% url 'store:cart_update' line.product.pk %}" class="inline-form">
+          {% csrf_token %}
+          <input type="number" name="quantity" value="{{ line.quantity }}" min="1" max="{{ line.product.stock }}" required>
+          <button type="submit" class="btn small">Update</button>
+        </form>
+      </td>
+      <td>{{ currency }}{{ line.subtotal }}</td>
+      <td>
+        <form method="post" action="{% url 'store:cart_remove' line.product.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="btn small danger" data-confirm="Remove this item?">Remove</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+  <tfoot><tr><td colspan="3" class="right"><strong>Total</strong></td><td colspan="2"><strong>{{ currency }}{{ total }}</strong></td></tr></tfoot>
+</table>
+<p class="right"><a class="btn" href="{% url 'store:checkout' %}">Proceed to checkout →</a></p>
+{% else %}
+<div class="center-box">
+  <p>Your cart is empty.</p>
+  <a class="btn" href="{% url 'store:product_list' %}">Continue shopping</a>
+</div>
+{% endif %}
+{% endblock %}

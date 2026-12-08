@@ -1,0 +1,18 @@
+{% extends "store/base.html" %}
+{% block title %}Order confirmed{% endblock %}
+{% block content %}
+<div class="center-box">
+  <h1>🎉 Thank you, {{ order.full_name }}!</h1>
+  <p>Your order <strong>#{{ order.pk }}</strong> has been placed. A confirmation will be sent to {{ order.email }}.</p>
+  <table class="table">
+    <thead><tr><th>Item</th><th>Qty</th><th>Subtotal</th></tr></thead>
+    <tbody>
+    {% for item in items %}
+      <tr><td>{{ item.product_name }}</td><td>{{ item.quantity }}</td><td>{{ currency }}{{ item.subtotal }}</td></tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><td colspan="2" class="right"><strong>Total</strong></td><td><strong>{{ currency }}{{ order.total }}</strong></td></tr></tfoot>
+  </table>
+  <a class="btn" href="{% url 'store:product_list' %}">Continue shopping</a>
+</div>
+{% endblock %}

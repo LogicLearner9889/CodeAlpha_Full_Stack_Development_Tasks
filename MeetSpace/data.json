@@ -1,0 +1,11 @@
+{
+  "users": [
+    {
+      "id": "37fb60ac6d2db49f",
+      "name": "Kartik Patra",
+      "email": "kartikpatra9083@gmail.com",
+      "password": "41ac0e49bf2106a94a3b76576173b47d:c4234d56123628199fca4970a1183fe4d6107f8770ba1d574657fcfb7c03d2c93ffb9b93004b72887b15fc9293b24bfa63b69fd7baa70f6ebe17fa5a3254caba"
+    }
+  ],
+  "secret": "7c474cd04cb55e1360e12a4e7846fbef521a7b24bbd5ec805f93cd125645bd94"
+}

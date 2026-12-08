@@ -1,0 +1,28 @@
+{% extends "store/base.html" %}
+{% block title %}Checkout{% endblock %}
+{% block content %}
+<h1>Checkout</h1>
+<div class="checkout">
+  <form method="post" novalidate class="form">
+    {% csrf_token %}
+    {% for field in form %}
+      <div class="field {% if field.errors %}has-error{% endif %}">
+        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {{ field }}
+        {% for err in field.errors %}<div class="error">{{ err }}</div>{% endfor %}
+      </div>
+    {% endfor %}
+    <button class="btn" type="submit">Place order</button>
+  </form>
+  <aside class="summary">
+    <h2>Order summary</h2>
+    <ul>
+      {% for line in lines %}
+        <li>{{ line.quantity }} × {{ line.product.name }} <span>{{ currency }}{{ line.subtotal }}</span></li>
+      {% endfor %}
+    </ul>
+    <p class="total">Total: {{ currency }}{{ total }}</p>
+    <a href="{% url 'store:cart' %}">← Edit cart</a>
+  </aside>
+</div>
+{% endblock %}

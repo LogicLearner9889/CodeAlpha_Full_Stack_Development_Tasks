@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeetSpace</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="/socket.io/socket.io.js"></script>
+<style>.hidden{display:none!important}body{font-family:Inter,system-ui,sans-serif}video{background:#0f172a}#wbc{touch-action:none;cursor:crosshair}</style>
+</head>
+<body class="bg-slate-900 text-slate-100 h-screen overflow-hidden">
+
+<!-- AUTH -->
+<div id="auth" class="h-full flex items-center justify-center bg-gradient-to-br from-indigo-700 via-violet-700 to-fuchsia-600 p-4">
+  <form id="authForm" class="bg-white text-slate-800 rounded-2xl shadow-2xl p-8 w-full max-w-sm space-y-4">
+    <div class="text-center"><div class="text-3xl font-extrabold text-indigo-600">🎥 MeetSpace</div><p class="text-sm text-slate-500 mt-1">Secure video meetings &amp; collaboration</p></div>
+    <input id="aName" placeholder="Full name" class="hidden w-full border rounded-lg px-3 py-2 outline-none focus:ring-2 ring-indigo-400">
+    <input id="aEmail" type="email" required placeholder="Email" class="w-full border rounded-lg px-3 py-2 outline-none focus:ring-2 ring-indigo-400">
+    <input id="aPass" type="password" required minlength="8" placeholder="Password (min 8)" class="w-full border rounded-lg px-3 py-2 outline-none focus:ring-2 ring-indigo-400">
+    <button class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg py-2" id="aBtn">Sign in</button>
+    <p class="text-center text-sm text-slate-500"><span id="aSwitchTxt">New here?</span> <a href="#" id="aSwitch" class="text-indigo-600 font-medium">Register</a></p>
+  </form>
+</div>
+
+<!-- LOBBY -->
+<div id="lobby" class="hidden h-full flex items-center justify-center p-4">
+  <form id="joinForm" class="bg-slate-800 rounded-2xl shadow-2xl p-8 w-full max-w-md space-y-4">
+    <div class="flex justify-between items-center"><h1 class="text-2xl font-bold">Join a meeting</h1><button type="button" id="logout" class="text-sm text-slate-400 hover:text-rose-400">Logout</button></div>
+    <p class="text-slate-400 text-sm">Signed in as <b id="who" class="text-slate-200"></b></p>
+    <label class="block text-sm text-slate-300">Room code
+      <input id="roomCode" required pattern="[\w\-]{3,40}" placeholder="e.g. team-standup" class="mt-1 w-full bg-slate-700 rounded-lg px-3 py-2 outline-none focus:ring-2 ring-indigo-400"></label>
+    <label class="block text-sm text-slate-300">Encryption passphrase 🔒
+      <input id="roomPass" type="password" required minlength="4" placeholder="Shared secret (tell others privately)" class="mt-1 w-full bg-slate-700 rounded-lg px-3 py-2 outline-none focus:ring-2 ring-indigo-400"></label>
+    <p class="text-xs text-slate-500">Chat and files are end-to-end encrypted with AES-256-GCM using a key derived from this passphrase. The server never sees it. Everyone in the room must use the same one.</p>
+    <button class="w-full bg-indigo-600 hover:bg-indigo-500 font-semibold rounded-lg py-2.5">Join meeting</button>
+  </form>
+</div>
+
+<!-- ROOM -->
+<div id="room" class="hidden h-full flex flex-col">
+  <header class="h-12 px-4 flex items-center justify-between bg-slate-800 border-b border-slate-700 shrink-0">
+    <div class="font-semibold">🎥 <span id="roomTitle"></span> <span class="ml-2 text-xs bg-emerald-600/20 text-emerald-400 px-2 py-0.5 rounded-full">🔒 E2E encrypted</span></div>
+    <div class="text-sm text-slate-400"><span id="count">1</span> in call</div>
+  </header>
+  <div class="flex flex-1 min-h-0">
+    <section class="flex-1 relative min-w-0">
+      <div id="grid" class="grid gap-3 p-3 h-full" style="grid-auto-rows:minmax(0,1fr)"></div>
+      <!-- whiteboard -->
+      <div id="wb" class="hidden absolute inset-0 bg-slate-200 text-slate-800 flex flex-col">
+        <div class="flex items-center gap-3 p-2 bg-white border-b flex-wrap text-sm">
+          <button data-tool="pen" class="tool px-3 py-1 rounded bg-indigo-600 text-white">✏️ Pen</button>
+          <button data-tool="eraser" class="tool px-3 py-1 rounded bg-slate-200">🧽 Eraser</button>
+          <input id="wbColor" type="color" value="#4f46e5" class="w-8 h-8 rounded">
+          <label class="flex items-center gap-1">Size <input id="wbSize" type="range" min="1" max="30" value="4"></label>
+          <button id="wbClear" class="px-3 py-1 rounded bg-rose-100 text-rose-700">Clear all</button>
+          <button id="wbDl" class="px-3 py-1 rounded bg-slate-200">⬇ Save PNG</button>
+        </div>
+        <div id="wbWrap" class="flex-1 min-h-0 flex items-center justify-center p-2"><canvas id="wbc" width="1280" height="720" class="bg-white shadow rounded"></canvas></div>
+      </div>
+    </section>
+    <aside class="w-72 sm:w-80 bg-slate-800 border-l border-slate-700 flex flex-col shrink-0">
+      <div class="px-4 py-2 font-semibold border-b border-slate-700">💬 Chat &amp; Files</div>
+      <div id="msgs" class="flex-1 overflow-auto p-3 space-y-2 text-sm"></div>
+      <form id="chatForm" class="p-3 border-t border-slate-700 flex gap-2">
+        <input id="fileIn" type="file" class="hidden">
+        <button type="button" id="attach" title="Send file (max 10 MB)" class="px-2 rounded bg-slate-700 hover:bg-slate-600">📎</button>
+        <input id="chatIn" autocomplete="off" placeholder="Message…" class="flex-1 min-w-0 bg-slate-700 rounded-lg px-3 py-2 outline-none focus:ring-2 ring-indigo-400">
+        <button class="px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500">Send</button>
+      </form>
+    </aside>
+  </div>
+  <footer class="h-16 bg-slate-800 border-t border-slate-700 flex items-center justify-center gap-3 shrink-0">
+    <button id="bMic" class="ctl">🎤 Mic</button>
+    <button id="bCam" class="ctl">📷 Camera</button>
+    <button id="bScreen" class="ctl">🖥️ Share screen</button>
+    <button id="bWb" class="ctl">🎨 Whiteboard</button>
+    <button id="bLeave" class="px-4 py-2 rounded-full bg-rose-600 hover:bg-rose-500 font-semibold">Leave</button>
+  </footer>
+</div>
+<div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 space-y-2"></div>
+<style>.ctl{padding:.5rem 1rem;border-radius:9999px;background:#334155}.ctl:hover{background:#475569}.ctl.off{background:#be123c}.ctl.on{background:#4f46e5}</style>
+
+<script>
+const $ = id => document.getElementById(id);
+const show = (el, v) => el.classList.toggle('hidden', !v);
+const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }]; // add a TURN server here for strict NATs
+const te = new TextEncoder(), td = new TextDecoder();
+const S = { token: localStorage.getItem('ms_token'), user: null, socket: null, id: null, roomName: '', key: null,
+  cam: null, screen: null, micOn: true, camOn: true, peers: new Map(), names: new Map() };
+
+function toast(msg, err) {
+  const d = document.createElement('div');
+  d.className = `px-4 py-2 rounded-lg shadow-lg text-sm text-white ${err ? 'bg-rose-600' : 'bg-indigo-600'}`;
+  d.textContent = msg; $('toast').appendChild(d); setTimeout(() => d.remove(), 3500);
+}
+
+// ================= AUTH =================
+let mode = 'login';
+$('aSwitch').onclick = e => { e.preventDefault(); mode = mode === 'login' ? 'register' : 'login';
+  show($('aName'), mode === 'register'); $('aName').required = mode === 'register';
+  $('aBtn').textContent = mode === 'login' ? 'Sign in' : 'Create account';
+  $('aSwitchTxt').textContent = mode === 'login' ? 'New here?' : 'Have an account?';
+  $('aSwitch').textContent = mode === 'login' ? 'Register' : 'Sign in'; };
+$('authForm').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const r = await fetch('/api/' + mode, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: $('aName').value, email: $('aEmail').value, password: $('aPass').value }) });
+    const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Failed');
+    S.token = d.token; S.user = d.user; localStorage.setItem('ms_token', d.token); localStorage.setItem('ms_name', d.user.name); enterLobby();
+  } catch (err) { toast(err.message, true); }
+};
+function logout() { localStorage.removeItem('ms_token'); location.reload(); }
+$('logout').onclick = logout;
+
+function enterLobby() {
+  show($('auth'), false); show($('room'), false); show($('lobby'), true);
+  $('who').textContent = S.user.name;
+  if (S.socket) return;
+  S.socket = io({ auth: { token: S.token } });
+  S.socket.on('connect_error', err => { if (err.message === 'unauthorized') { toast('Session expired', true); logout(); } });
+  bindSocket(S.socket);
+}
+async function boot() { // resume session if token is still valid (decode payload for user id check via socket)
+  if (!S.token) return;
+  const probe = io({ auth: { token: S.token }, reconnection: false });
+  probe.on('connect', () => { probe.close(); try { const p = JSON.parse(atob(S.token.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))); S.user = { name: localStorage.getItem('ms_name') || 'You', id: p.id }; } catch (e) {} enterLobby(); });
+  probe.on('connect_error', () => { localStorage.removeItem('ms_token'); S.token = null; });
+}
+
+// ================= CRYPTO (AES-256-GCM, key from passphrase via PBKDF2) =================
+async function deriveKey(pass, room) {
+  const base = await crypto.subtle.importKey('raw', te.encode(pass), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: te.encode('meetspace:' + room), iterations: 200000, hash: 'SHA-256' },
+    base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function enc(bytes) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, S.key, bytes));
+  const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12); return out.buffer;
+}
+async function dec(buf) { const b = new Uint8Array(buf); return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, S.key, b.slice(12)); }
+
+// ================= LOBBY -> JOIN =================
+$('joinForm').onsubmit = async e => {
+  e.preventDefault();
+  if (!window.crypto || !crypto.subtle || !window.RTCPeerConnection) return toast('Needs HTTPS (or localhost) and a WebRTC browser', true);
+  const room = $('roomCode').value.trim();
+  try {
+    S.key = await deriveKey($('roomPass').value, room);
+    await initMedia();
+    S.socket.emit('join', room, async res => {
+      if (res.error) return toast(res.error, true);
+      S.id = res.id; S.roomName = room; $('roomTitle').textContent = room;
+      show($('lobby'), false); show($('room'), true); $('msgs').innerHTML = '';
+      addTile('me', S.user.name + ' (You)', true); updateLocalPreview(); updateButtons(); fitCanvas();
+      res.peers.forEach(p => S.names.set(p.id, p.name));
+      res.wb.forEach(drawSeg);
+      res.peers.forEach(p => createPeer(p.id, p.name, true));
+      updateCount();
+    });
+  } catch (err) { toast(err.message, true); }
+};
+
+// ================= MEDIA =================
+async function initMedia() {
+  if (S.cam) return;
+  try { S.cam = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch (e) {
+    try { S.cam = await navigator.mediaDevices.getUserMedia({ audio: true }); toast('Camera unavailable, audio only'); }
+    catch (e2) { S.cam = null; toast('No camera/mic access, joining as viewer', true); }
+  }
+}
+const vTrack = () => (S.screen ? S.screen.getVideoTracks()[0] : S.cam && S.cam.getVideoTracks()[0]) || null;
+const aTrack = () => (S.cam && S.cam.getAudioTracks()[0]) || null;
+function attach(pc) { // put our current tracks on every transceiver (no renegotiation needed later)
+  pc.getTransceivers().forEach(t => {
+    t.direction = 'sendrecv';
+    t.sender.replaceTrack(t.receiver.track.kind === 'video' ? vTrack() : aTrack()).catch(() => {});
+  });
+}
+function updateLocalPreview() {
+  const v = document.querySelector('#tile-me video'); if (!v) return;
+  const t = vTrack(); v.srcObject = t ? new MediaStream([t]) : null;
+  v.style.transform = S.screen ? 'none' : 'scaleX(-1)';
+}
+function updateButtons() {
+  $('bMic').className = 'ctl ' + (S.micOn && aTrack() ? '' : 'off'); $('bMic').textContent = S.micOn ? '🎤 Mic' : '🔇 Muted';
+  $('bCam').className = 'ctl ' + (S.camOn && S.cam && S.cam.getVideoTracks().length ? '' : 'off'); $('bCam').textContent = S.camOn ? '📷 Camera' : '🚫 Cam off';
+  $('bScreen').className = 'ctl ' + (S.screen ? 'on' : ''); $('bScreen').textContent = S.screen ? '⏹ Stop sharing' : '🖥️ Share screen';
+}
+$('bMic').onclick = () => { S.micOn = !S.micOn; S.cam && S.cam.getAudioTracks().forEach(t => t.enabled = S.micOn); updateButtons(); };
+$('bCam').onclick = () => { S.camOn = !S.camOn; S.cam && S.cam.getVideoTracks().forEach(t => t.enabled = S.camOn); updateButtons(); };
+$('bScreen').onclick = async () => {
+  if (S.screen) return stopScreen();
+  if (!navigator.mediaDevices.getDisplayMedia) return toast('Screen sharing not supported here', true);
+  try { S.screen = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }); }
+  catch (e) { return; }
+  S.screen.getVideoTracks()[0].onended = stopScreen; pushVideo();
+};
+function stopScreen() { if (!S.screen) return; S.screen.getTracks().forEach(t => t.stop()); S.screen = null; pushVideo(); }
+function pushVideo() {
+  S.peers.forEach(p => p.pc.getTransceivers().filter(t => t.receiver.track.kind === 'video').forEach(t => t.sender.replaceTrack(vTrack()).catch(() => {})));
+  updateLocalPreview(); updateButtons();
+}
+
+// ================= WEBRTC (mesh) =================
+function createPeer(id, name, initiator) {
+  const pc = new RTCPeerConnection({ iceServers: ICE });
+  const peer = { id, name, pc, stream: new MediaStream(), pending: [] };
+  S.peers.set(id, peer); addTile(id, name, false);
+  document.querySelector(`#tile-${id} video`).srcObject = peer.stream;
+  pc.onicecandidate = e => e.candidate && S.socket.emit('signal', { to: id, data: { candidate: e.candidate } });
+  pc.ontrack = e => { if (!peer.stream.getTracks().includes(e.track)) peer.stream.addTrack(e.track); };
+  pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' && pc.restartIce) pc.restartIce(); };
+  if (initiator) {
+    pc.addTransceiver('audio', { direction: 'sendrecv' }); pc.addTransceiver('video', { direction: 'sendrecv' });
+    attach(pc);
+    pc.createOffer().then(o => pc.setLocalDescription(o)).then(() => S.socket.emit('signal', { to: id, data: { sdp: pc.localDescription } })).catch(console.warn);
+  }
+  updateCount(); return peer;
+}
+async function flushIce(peer) { for (const c of peer.pending.splice(0)) { try { await peer.pc.addIceCandidate(c); } catch (e) {} } }
+function removePeer(id) {
+  const p = S.peers.get(id); if (p) { p.pc.close(); S.peers.delete(id); }
+  S.names.delete(id); const t = $('tile-' + id); t && t.remove(); layoutGrid(); updateCount();
+}
+
+// ================= TILES =================
+function addTile(id, name, local) {
+  if ($('tile-' + id)) return;
+  const d = document.createElement('div'); d.id = 'tile-' + id; d.className = 'relative rounded-xl overflow-hidden bg-slate-800 min-h-0';
+  const v = document.createElement('video'); v.autoplay = true; v.playsInline = true; v.muted = local; v.className = 'w-full h-full object-contain';
+  const l = document.createElement('div'); l.className = 'absolute bottom-2 left-2 text-xs bg-black/60 px-2 py-1 rounded'; l.textContent = name;
+  d.append(v, l); $('grid').appendChild(d); layoutGrid();
+}
+function layoutGrid() {
+  const n = $('grid').children.length, c = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4;
+  $('grid').style.gridTemplateColumns = `repeat(${c}, minmax(0,1fr))`;
+}
+function updateCount() { $('count').textContent = S.peers.size + 1; }
+
+// ================= SOCKET EVENTS =================
+function bindSocket(s) {
+  s.on('peer-joined', p => { S.names.set(p.id, p.name); toast(p.name + ' joined'); }); // newcomer sends us an offer
+  s.on('peer-left', id => { const p = S.peers.get(id); p && toast(p.name + ' left'); removePeer(id); });
+  s.on('signal', async ({ from, data }) => {
+    let peer = S.peers.get(from);
+    try {
+      if (data.sdp) {
+        if (data.sdp.type === 'offer') {
+          if (!peer) peer = createPeer(from, S.names.get(from) || 'Guest', false);
+          await peer.pc.setRemoteDescription(data.sdp); attach(peer.pc);
+          const ans = await peer.pc.createAnswer(); await peer.pc.setLocalDescription(ans);
+          s.emit('signal', { to: from, data: { sdp: peer.pc.localDescription } }); await flushIce(peer);
+        } else if (peer) { await peer.pc.setRemoteDescription(data.sdp); await flushIce(peer); }
+      } else if (data.candidate && peer) {
+        if (peer.pc.remoteDescription) await peer.pc.addIceCandidate(data.candidate); else peer.pending.push(data.candidate);
+      }
+    } catch (e) { console.warn('signal error', e); }
+  });
+  s.on('chat', async m => { try { addMsg(m.from, td.decode(await dec(m.data)), false); } catch (e) { addMsg(m.from, '🔒 Could not decrypt (wrong passphrase?)', false, true); } });
+  s.on('file', async m => {
+    try { const meta = JSON.parse(td.decode(await dec(m.meta))); addFile(m.from, meta, await dec(m.data), false); }
+    catch (e) { addMsg(m.from, '🔒 Received a file but could not decrypt (wrong passphrase?)', false, true); }
+  });
+  s.on('wb', drawSeg); s.on('wb-clear', clearBoard);
+  s.on('disconnect', () => { if (S.roomName) toast('Connection lost, reconnecting…', true); });
+  s.on('connect', () => { if (S.roomName && S.id && s.id !== S.id) { toast('Reconnected, please rejoin the room', true); leaveRoom(); } });
+}
+
+// ================= CHAT + FILES =================
+function msgBox(who, mine) {
+  const d = document.createElement('div'); d.className = 'rounded-lg px-3 py-2 ' + (mine ? 'bg-indigo-600 ml-6' : 'bg-slate-700 mr-6');
+  const h = document.createElement('div'); h.className = 'text-xs opacity-70 mb-0.5'; h.textContent = mine ? 'You' : who; d.appendChild(h);
+  $('msgs').appendChild(d); $('msgs').scrollTop = 1e9; return d;
+}
+function addMsg(who, text, mine, warn) { const d = msgBox(who, mine); const t = document.createElement('div'); t.className = 'whitespace-pre-wrap break-words' + (warn ? ' text-amber-300' : ''); t.textContent = text; d.appendChild(t); }
+function addFile(who, meta, buf, mine) {
+  const d = msgBox(who, mine), a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buf], { type: 'application/octet-stream' })); a.download = String(meta.name).replace(/[\\/]/g, '_');
+  a.className = 'underline break-all'; a.textContent = `📄 ${meta.name} (${(meta.size / 1024).toFixed(1)} KB)`; d.appendChild(a);
+}
+$('chatForm').onsubmit = async e => {
+  e.preventDefault(); const t = $('chatIn').value.trim(); if (!t) return;
+  $('chatIn').value = ''; addMsg('', t, true);
+  S.socket.emit('chat', await enc(te.encode(t)));
+};
+$('attach').onclick = () => $('fileIn').click();
+$('fileIn').onchange = async () => {
+  const f = $('fileIn').files[0]; $('fileIn').value = ''; if (!f) return;
+  if (f.size > 10 * 1024 * 1024) return toast('File too large (max 10 MB)', true);
+  const buf = await f.arrayBuffer(), meta = { name: f.name.slice(0, 120), size: f.size };
+  S.socket.emit('file', { meta: await enc(te.encode(JSON.stringify(meta))), data: await enc(buf) });
+  addFile('', meta, buf, true); toast('File sent (encrypted)');
+};
+
+// ================= WHITEBOARD =================
+const cv = $('wbc'), ctx = cv.getContext('2d'); let tool = 'pen', drawing = false, last = null;
+function clearBoard() { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height); }
+clearBoard();
+function drawSeg(s) {
+  ctx.strokeStyle = s.color; ctx.lineWidth = s.size; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(s.x0 * cv.width, s.y0 * cv.height); ctx.lineTo(s.x1 * cv.width, s.y1 * cv.height); ctx.stroke();
+}
+const pos = e => { const r = cv.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) }; };
+cv.onpointerdown = e => { drawing = true; last = pos(e); cv.setPointerCapture(e.pointerId); stroke(last); };
+cv.onpointermove = e => { if (drawing) stroke(pos(e)); };
+cv.onpointerup = cv.onpointercancel = () => { drawing = false; last = null; };
+function stroke(p) {
+  const s = { x0: last.x, y0: last.y, x1: p.x, y1: p.y, color: tool === 'eraser' ? '#ffffff' : $('wbColor').value, size: tool === 'eraser' ? +$('wbSize').value * 3 : +$('wbSize').value };
+  drawSeg(s); S.socket.emit('wb', s); last = p;
+}
+document.querySelectorAll('.tool').forEach(b => b.onclick = () => { tool = b.dataset.tool;
+  document.querySelectorAll('.tool').forEach(x => x.className = 'tool px-3 py-1 rounded ' + (x === b ? 'bg-indigo-600 text-white' : 'bg-slate-200')); });
+$('wbClear').onclick = () => { if (confirm('Clear the board for everyone?')) { clearBoard(); S.socket.emit('wb-clear'); } };
+$('wbDl').onclick = () => { const a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = 'whiteboard.png'; a.click(); };
+function fitCanvas() { // keep 16:9 without distortion
+  const w = $('wbWrap').clientWidth - 16, h = $('wbWrap').clientHeight - 16; if (w <= 0 || h <= 0) return;
+  const cw = Math.min(w, h * 16 / 9); cv.style.width = cw + 'px'; cv.style.height = cw * 9 / 16 + 'px';
+}
+$('bWb').onclick = () => { const on = $('wb').classList.contains('hidden'); show($('wb'), on); $('bWb').className = 'ctl ' + (on ? 'on' : ''); fitCanvas(); };
+window.addEventListener('resize', fitCanvas);
+
+// ================= LEAVE =================
+function leaveRoom() {
+  S.socket && S.socket.emit('leave'); stopScreen();
+  [...S.peers.keys()].forEach(removePeer);
+  $('grid').innerHTML = ''; S.roomName = ''; S.id = null; clearBoard(); show($('wb'), false); $('bWb').className = 'ctl';
+  show($('room'), false); show($('lobby'), true);
+}
+$('bLeave').onclick = leaveRoom;
+window.addEventListener('beforeunload', () => S.socket && S.socket.close());
+boot();
+</script>
+</body>
+</html>

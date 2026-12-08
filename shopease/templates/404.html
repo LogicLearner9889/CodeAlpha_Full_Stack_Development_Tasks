@@ -1,0 +1,9 @@
+{% extends "store/base.html" %}
+{% block title %}Page not found{% endblock %}
+{% block content %}
+<div class="center-box">
+  <h1>404</h1>
+  <p>Sorry, we couldn't find that page.</p>
+  <a class="btn" href="{% url 'store:product_list' %}">Back to shop</a>
+</div>
+{% endblock %}
